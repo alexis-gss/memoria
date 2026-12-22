@@ -79,7 +79,6 @@ export default defineConfig({
                 silenceDeprecations: ["import"],
             },
         },
-        devSourcemap: debugMode,
         postcss: {
             map: {
                 inline: true,
@@ -90,6 +89,11 @@ export default defineConfig({
                 }),
                 autoprefixer(),
             ],
+        },
+    },
+    dev: {
+        sourcemap: {
+            css: debugMode,
         },
     },
     plugins: [
