@@ -6,15 +6,19 @@ namespace App\Models;
 
 use App\Lib\Helpers\FileStorageHelper;
 use App\Lib\Helpers\PictureHelper;
+use App\Lib\Helpers\ToolboxHelper;
 use App\Traits\Models\HasActivityLog;
 use App\Traits\Models\SchemaOrg;
 use App\Traits\Models\Sitemap;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphToMany;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Date;
 use Spatie\SchemaOrg\Schema;
 use Spatie\SchemaOrg\WebPage;
@@ -158,6 +162,78 @@ class Game extends Model implements Sitemapable
     private static function setOrder(self $game): void
     {
         $game->order = \intval(self::query()->max('order')) + 1;
+    }
+
+    /**
+     * Get music data from mp3 file.
+     */
+    public function getMusicMetadataAttribute(): ?array
+    {
+        if (! $this->music) {
+            return null;
+        }
+
+        if (! file_exists($this->music)) {
+            return null;
+        }
+
+        $getID3   = new \getID3();
+        $fileInfo = $getID3->analyze($this->music);
+        $tags     = $fileInfo['tags']['id3v2'] ?? $fileInfo['tags']['id3v1'] ?? [];
+
+        return [
+            'src'      => asset($this->music),
+            'title'    => $tags['title'][0]             ?? pathinfo($this->music, PATHINFO_FILENAME),
+            'artist'   => $tags['artist'][0]            ?? null,
+            'duration' => $fileInfo['playtime_seconds'] ?? null,
+            'cover'    => ! empty($fileInfo['comments']['picture'][0]['data'])
+                ? 'data:' . $fileInfo['comments']['picture'][0]['image_mime'] . ';base64,' .
+                base64_encode($fileInfo['comments']['picture'][0]['data'])
+                : null,
+        ];
+    }
+
+    /**
+     * Return a list of games views render.
+     */
+    public function getPicturesOfGame(
+        string $order = 'date',
+    ): LengthAwarePaginator {
+        $pictureModels = new LengthAwarePaginator([], 0, 12);
+        if ($this->pictures->isNotEmpty()) {
+            $this->pictures->each(function ($picture): void {
+                $picture->ratings_count = $picture->ratings->count();
+            });
+            $orderedPictures = match ($order) {
+                'likes'  => $this->pictures->sortByDesc('ratings_count')->values(),
+                default  => $this->pictures->values(),
+            };
+            $pictureModels = ToolboxHelper::customPaginate(
+                $orderedPictures,
+                ($orderedPictures->count() <= 12) ? $orderedPictures->count() : 12,
+                ['path' => Paginator::resolveCurrentPath()]
+            );
+        }
+
+        return $pictureModels;
+    }
+
+    /**
+     * Return a list of games views render.
+     */
+    public function getRelatedGamesViews(): LengthAwarePaginator
+    {
+        return Game::query()
+            ->with('pictures', 'folder')
+            ->where([['published', true], ['id', '!=', $this->getKey()]])
+            ->whereHas('folder', function (Builder $query): void {
+                $query->where([['published', true], ['id', $this->folder->getKey()]]);
+            })
+            ->latest('published_at')
+            ->paginate(6)
+            ->through(fn (Game $randomGameModel) => view('components.front.card-game', [
+                'gameModel' => $randomGameModel,
+            ])->render());
     }
 
     /**

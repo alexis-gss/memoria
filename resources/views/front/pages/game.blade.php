@@ -5,10 +5,6 @@
 @section('breadcrumb', request()->route()->getName())
 
 @php
-    $publishedTags = $gameModel->tags
-        ->where('published', true)
-        ->sortBy('name')
-        ->values();
 
     $dataGame = [
         'gameId' => $gameModel->igdb_id,
