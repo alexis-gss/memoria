@@ -40,51 +40,29 @@
           <div class="d-flex flex-column flex-md-row justify-content-center align-items-center w-100">
             <!-- Filter by folders -->
             <div class="border-custom w-100 p-0 py-1 pe-1 pb-md-0">
-              <select
-                class="form-select border-0 rounded-3 bg-primary shadow-none text-bg-primary px-2 py-2 cursor-pointer"
+              <SelectModal
+                v-model="selectedFolder"
+                class="border-0 rounded-3 bg-primary shadow-none text-bg-primary px-2 py-2"
                 name="folder"
-                :aria-label="trans.methods.__('fo_search_folder')"
-                @change="setSelectedValue($event)"
-              >
-                <option
-                  value="0"
-                  selected
-                >
-                  {{ trans.methods.__("fo_search_folder") }}
-                </option>
-                <option
-                  v-for="(folder, folderIndex) in modelsParameters.folders"
-                  :key="folderIndex"
-                  :value="folder.slug"
-                  :selected="(selectedFolder.length && folder.slug === selectedFolder) ? true : false"
-                >
-                  {{ folder.nameLocale }}
-                </option>
-              </select>
+                :options="folderOptions"
+                :placeholder="trans.methods.__('fo_search_folder')"
+                searchable
+                paginated
+                @change="applyFilters()"
+              />
             </div>
             <!-- Filter by tags -->
             <div class="border-custom w-100 p-0 pt-1 pe-1 px-md-1">
-              <select
-                class="form-select bg-primary rounded-3 border-0 shadow-none text-bg-primary px-2 py-2 cursor-pointer"
+              <SelectModal
+                v-model="selectedTag"
+                class="border-0 rounded-3 bg-primary shadow-none text-bg-primary px-2 py-2"
                 name="tag"
-                @change="setSelectedValue($event)"
-                :aria-label="trans.methods.__('fo_search_tag')"
-              >
-                <option
-                  value="0"
-                  selected
-                >
-                  {{ trans.methods.__("fo_search_tag") }}
-                </option>
-                <option
-                  v-for="(tag, tagIndex) in modelsParameters.tags"
-                  :key="tagIndex"
-                  :value="tag.slug"
-                  :selected="(selectedTag.length && tag.slug === selectedTag) ? true : false"
-                >
-                  {{ tag.nameLocale }}
-                </option>
-              </select>
+                :options="tagOptions"
+                :placeholder="trans.methods.__('fo_search_tag')"
+                searchable
+                paginated
+                @change="applyFilters()"
+              />
             </div>
           </div>
           <!-- Sort list -->
@@ -226,11 +204,12 @@ import type { AxiosResponse } from "axios";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import type { OverlayScrollbars } from "overlayscrollbars";
 import { OverlayScrollbarsComponent } from "overlayscrollbars-vue";
-import { onMounted, ref, useAttrs, reactive, watch, nextTick, shallowRef } from "vue";
+import { computed, onMounted, ref, useAttrs, reactive, watch, nextTick, shallowRef } from "vue";
 import errors from "./../../modules/errors";
 import route from "./../../modules/route";
 import trans from "./../../modules/trans";
 import { Tooltips } from "./../../modules/tooltips";
+import SelectModal, { type SelectOption } from "./SelectModale.vue";
 
 defineOptions({
   name: "GamesSearchComponent"
@@ -342,6 +321,22 @@ watch(() => props.isActive, (active) => {
   }
 });
 
+// * COMPUTED
+const folderOptions = computed<SelectOption[]>(() =>
+  modelsParameters.folders.map((folder) => ({
+    value: String(folder.slug),
+    label: String(folder.nameLocale),
+    color: folder.color ? String(folder.color) : undefined,
+  }))
+);
+
+const tagOptions = computed<SelectOption[]>(() =>
+  modelsParameters.tags.map((tag) => ({
+    value: String(tag.slug),
+    label: String(tag.nameLocale),
+  }))
+);
+
 // * METHODS
 
 /**
@@ -370,9 +365,6 @@ function clearInputSearch(): void {
   currentSort.value = defaultSort.value;
   searchInput.value!.value = search.value = selectedFolder.value = selectedTag.value = "";
   paginationParameters.page = 1;
-  gamesSearch.value?.querySelectorAll("select").forEach((element: HTMLSelectElement) => {
-    element.value = "0";
-  });
   ajaxGamesFiltered();
 }
 
@@ -427,16 +419,21 @@ function setTextValue(event: Event): void {
   * @return {void}
   */
 function setSelectedValue(event: Event): void {
-  const select = event.target as HTMLSelectElement;
-  if (select.name == "folder") selectedFolder.value = select.value;
-  if (select.name == "tag") selectedTag.value = select.value;
+  const target = event.target as HTMLSelectElement;
+  if (target.name == "folder") selectedFolder.value = target.value;
+  if (target.name == "tag") selectedTag.value = target.value;
+  applyFilters();
+}
 
-  // Reset debounce on select.
+/**
+  * Apply filters to the search.
+  * @return {void}
+  */
+function applyFilters(): void {
   if (debounceTimer) {
     clearTimeout(debounceTimer);
     debounceTimer = null;
   }
-
   paginationParameters.page = 1;
   ajaxGamesFiltered([selectedTag.value, selectedFolder.value], false, search.value);
 }
